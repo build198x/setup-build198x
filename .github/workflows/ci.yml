@@ -1,0 +1,154 @@
+name: CI
+
+# The action is its own test: every job installs Build198x with it and
+# masters a tape whose digest is known.
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    name: Script lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Check the install script
+        run: shellcheck setup.sh
+
+  workflows:
+    name: Workflows
+    uses: stevehill1981/198x-workflows/.github/workflows/workflow-lint.yml@v1
+
+  pr-title:
+    name: PR title
+    if: github.event_name == 'pull_request'
+    uses: stevehill1981/198x-workflows/.github/workflows/pr-title.yml@v1
+
+  release:
+    name: Install a release (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        os:
+          - ubuntu-latest
+          - ubuntu-24.04-arm
+          - macos-latest
+          - macos-15-intel
+          - windows-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Install a pinned release
+        id: setup
+        uses: ./
+        with:
+          version: 0.5.1
+      # The same three bytes of code must master to the same tape on every
+      # runner type.
+      - name: Master the fixture tape and compare its digest
+        shell: bash
+        run: |
+          build198x tape --machine sinclair-zx-spectrum --code tests/code.bin \
+            --load-address 32768 -o fixture.tap
+          digest="$(sha256sum < fixture.tap | cut -d' ' -f1)"
+          echo "$digest"
+          [ "$digest" = aede4107503bb1efa1222316d0cd19483bacd221e24988538bd0040efb4baa31 ]
+      - name: Check what the action reported
+        shell: bash
+        env:
+          VERSION: ${{ steps.setup.outputs.version }}
+          DIGEST: ${{ steps.setup.outputs.sha256 }}
+        run: |
+          [ "$VERSION" = build198x-v0.5.1 ]
+          [ "${#DIGEST}" -eq 64 ]
+
+  latest:
+    name: Install the latest release
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: ./
+      - run: build198x tape --machine sinclair-zx-spectrum --code tests/code.bin --load-address 32768 -o fixture.tap
+
+  digest:
+    name: Hold a release to a digest
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Accept the archive's real digest
+        uses: ./
+        with:
+          version: 0.5.1
+          sha256: c1a40b2f7dc492d7b2f888a0d3f786a932fb696444a36ceb0b11f10c4a838848
+      # The control: the same check must refuse a digest that is wrong.
+      - name: Offer a wrong digest
+        id: wrong
+        continue-on-error: true
+        uses: ./
+        with:
+          version: 0.5.1
+          sha256: '0000000000000000000000000000000000000000000000000000000000000000'
+      - name: Require the wrong digest to have been refused
+        env:
+          OUTCOME: ${{ steps.wrong.outcome }}
+        run: '[ "$OUTCOME" = failure ]'
+
+  source:
+    name: Build from a commit
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Build the commit tagged build198x-v0.5.1
+        id: setup
+        uses: ./
+        with:
+          revision: 4cb69d8d7809f2b12156113c2a671ec5cf07fd82
+      - run: build198x tape --machine sinclair-zx-spectrum --code tests/code.bin --load-address 32768 -o fixture.tap
+      - name: Check what the action reported
+        env:
+          VERSION: ${{ steps.setup.outputs.version }}
+        run: '[ "$VERSION" = 4cb69d8d7809f2b12156113c2a671ec5cf07fd82 ]'
+
+  diagnostics:
+    name: Fail on a missing input
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: ./
+        with:
+          version: 0.5.1
+      - name: Master a tape from a file that does not exist
+        id: broken
+        continue-on-error: true
+        run: build198x tape --machine sinclair-zx-spectrum --code tests/missing.bin --load-address 32768 -o broken.tap
+      - name: Require the tool to have failed
+        env:
+          OUTCOME: ${{ steps.broken.outcome }}
+        run: '[ "$OUTCOME" = failure ]'

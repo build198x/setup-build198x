@@ -1,0 +1,66 @@
+name: Set up Build198x
+description: >-
+  Install Build198x, the 198x family's tool for converting assets and
+  mastering tapes and disks for 1980s home computers, and put it on the PATH.
+author: Steve Hill
+branding:
+  icon: package
+  color: gray-dark
+
+inputs:
+  version:
+    description: >-
+      The release to install: `latest`, or a version such as `0.5.1`. Pin a
+      version where the output must not change under you.
+    default: latest
+  sha256:
+    description: >-
+      SHA-256 the release archive for this runner must have. Without it, the
+      archive is checked against the digest the release publishes.
+    default: ''
+  revision:
+    description: >-
+      A full commit SHA of build198x/build198x to build from source, in place of
+      a release. The build is cached. Needs Rust on the runner.
+    default: ''
+  token:
+    description: Token for reading the release list when `version` is `latest`.
+    default: ${{ github.token }}
+
+outputs:
+  version:
+    description: The release tag or commit that was installed.
+    value: ${{ steps.install.outputs.version }}
+  path:
+    description: The folder holding the build198x binary, already on the PATH.
+    value: ${{ steps.install.outputs.path }}
+  sha256:
+    description: SHA-256 of the release archive that was installed. Empty for a source build.
+    value: ${{ steps.install.outputs.sha256 }}
+
+runs:
+  using: composite
+  steps:
+    - name: Decide what to install
+      id: plan
+      shell: bash
+      env:
+        INPUT_VERSION: ${{ inputs.version }}
+        INPUT_REVISION: ${{ inputs.revision }}
+        GH_TOKEN: ${{ inputs.token }}
+      run: bash "$GITHUB_ACTION_PATH/setup.sh" plan
+    - name: Restore a cached source build
+      if: steps.plan.outputs.mode == 'source'
+      uses: actions/cache@v6
+      with:
+        path: ${{ steps.plan.outputs.dir }}/bin
+        key: ${{ steps.plan.outputs.key }}
+    - name: Install Build198x
+      id: install
+      shell: bash
+      env:
+        INPUT_SHA256: ${{ inputs.sha256 }}
+        PLAN_MODE: ${{ steps.plan.outputs.mode }}
+        PLAN_REF: ${{ steps.plan.outputs.ref }}
+        PLAN_DIR: ${{ steps.plan.outputs.dir }}
+      run: bash "$GITHUB_ACTION_PATH/setup.sh" install
