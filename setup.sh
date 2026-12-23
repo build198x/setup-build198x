@@ -8,6 +8,8 @@ set -euo pipefail
 
 REPO=build198x/build198x
 TOOL=build198x
+# The last release with an Intel Mac archive.
+LAST_INTEL_MAC=0.10.1
 
 fail() {
   echo "::error title=setup-build198x::$*" >&2
@@ -88,8 +90,11 @@ install_release() {
   [ "$RUNNER_OS" = Windows ] && archive="$TOOL-$triple.zip"
   base="https://github.com/$REPO/releases/download/$tag"
   mkdir -p "$dir/download" "$dir/bin"
-  fetch "$base/$archive" "$dir/download/$archive" \
-    || fail "could not download $archive from release $tag"
+  if ! fetch "$base/$archive" "$dir/download/$archive"; then
+    [ "$triple" = x86_64-apple-darwin ] \
+      && fail "could not download $archive from release $tag. The last release for Intel Macs is $LAST_INTEL_MAC: set \`version\` to that or an older one, or use an Apple silicon runner"
+    fail "could not download $archive from release $tag"
+  fi
 
   # The caller's digest pins the exact bytes. Without one, the archive must
   # at least match the digest the release itself publishes.

@@ -19,8 +19,9 @@ steps:
 It downloads the release built for the runner, checks it against a SHA-256
 digest, and adds it to the PATH.
 
-It runs on GitHub's Linux, macOS and Windows runners, on x86-64 and, for
-Linux and macOS, ARM64.
+It runs on GitHub's Linux (x86-64 and ARM64), macOS (Apple silicon) and
+Windows (x86-64) runners. On an Intel Mac runner, set `version` to `0.10.1` or
+older: that was the last release for Intel Macs, and we no longer test them.
 
 ## Inputs
 
