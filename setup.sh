@@ -111,7 +111,9 @@ install_release() {
     || fail "$archive from $tag has SHA-256 $actual, not the expected $expected"
 
   case "$archive" in
-    *.zip) unzip -q -o "$dir/download/$archive" -d "$dir/download" ;;
+    # Windows' own tar reads ZIP archives; its runners no longer have unzip,
+    # and the tar Git Bash finds first cannot.
+    *.zip) "${SYSTEMROOT:?}/System32/tar.exe" -xf "$dir/download/$archive" -C "$dir/download" ;;
     *) tar -xJf "$dir/download/$archive" -C "$dir/download" ;;
   esac
   local binary
